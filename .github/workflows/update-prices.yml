@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "47 7 * * *"   # every day around 09:47–10:47 Israel time (Victory publishes after ~9:00)
   workflow_dispatch:         # lets you run it by hand from the Actions tab
+    inputs:
+      test_alert:
+        description: "Send a test price alert to the phones that turned alerts on"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +45,18 @@ jobs:
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python prices/update_prices.py
+
+      # Notifications about sales and price drops on products you keep looking up (see prices/alerts.py).
+      # If anything goes wrong here, the prices are still published.
+      - name: Send price alerts
+        continue-on-error: true
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          ALERTS_TEST: ${{ inputs.test_alert }}
+        run: |
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then python -m pip install --quiet firebase-admin; fi
+          python prices/alerts.py
 
       - name: Look inside the Kaggle daily copy
         if: ${{ env.KAGGLE_KEY != '' || env.KAGGLE_API_TOKEN != '' }}
