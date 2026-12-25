@@ -7,7 +7,7 @@ Needs the secret FIREBASE_SERVICE_ACCOUNT (the Firebase service-account key, the
 Without it, it says so and does nothing. A problem here never stops the prices from being published.
 
 What it reads and writes in Firestore, under lists/{household}:
-  lookups/{barcode}   {name, count, lastDay, watch}   – counted by the app; watch: true = on, false = removed
+  lookups/{barcode}   {name, count, lastAt, watch}    – counted by the app; watch: true = saved for good, false = removed
   alertPhones/{id}    {token, uid, name}               – phones that turned "Send me price alerts" on
   alertState/main     {sent, history, lastSent}        – what was announced, and 30 days of prices
                                                          history = {barcode: {store: {YYYY-MM-DD: price}}}
@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 APP_URL = os.environ.get("APP_URL", "https://irisy1190.github.io/our-groceries/")
 
-DEFAULTS = {"after": 3, "sales": True, "drops": True}
+DEFAULTS = {"after": 2, "sales": True, "drops": True}
 DROP = 0.05            # a drop is at least 5% below the lowest price of the last 30 days
 REAL_SALE = 0.97       # a sale must bring the price per item below 97% of the shelf price
 HISTORY_DAYS = 30
