@@ -846,9 +846,23 @@ async def main():
         combined[code].append(maker_index[maker])
 
     # Search tags written by an LLM, kept by barcode (see enrich.py). A problem here never loses the prices.
+    name_tags, package = None, None
     try:
-        from enrich import enrich
-        all_tags = enrich(combined, log, (prev or {}).get("tags"))
+        import enrich as enrich_mod
+        name_tags = enrich_mod.enrich(combined, log, (prev or {}).get("tags"))
+        all_tags = name_tags
+        package = enrich_mod.PACKAGE
+        if not enrich_mod.LOADED:
+            # Without yesterday's tags.json, writing it now would lose the words read so far.
+            log("Package words skipped: last run's tags.json couldn't be loaded.")
+            name_tags = None
+        else:
+            # Plus the names printed on the package (Open Food Facts, product photos) – see package_words.py.
+            try:
+                import package_words
+                all_tags = package_words.update(package, combined, name_tags, log)
+            except Exception as err:  # noqa: BLE001
+                log(f"Package words skipped: {err!r}")
     except Exception as err:  # noqa: BLE001
         log(f"Search tags skipped: {err!r}")
         all_tags = (prev or {}).get("tags") or {}
@@ -882,9 +896,11 @@ async def main():
         json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(SITE, "report.json"), "w", encoding="utf-8") as fh:
         json.dump({"updated": out["updated"], "stores": report, "log": log_lines}, fh, ensure_ascii=False, indent=1)
-    if all_tags:
+    if name_tags:
+        # The name-based tags and the package words are kept apart, so each is redone on its own.
         with open(os.path.join(SITE, "tags.json"), "w", encoding="utf-8") as fh:
-            json.dump({"updated": out["updated"], "tags": all_tags}, fh, ensure_ascii=False, separators=(",", ":"))
+            json.dump({"updated": out["updated"], "tags": name_tags, "package": package or {}}, fh,
+                      ensure_ascii=False, separators=(",", ":"))
     write_status_page(out, report)
 
     ok = sum(1 for r in report if r["ok"])

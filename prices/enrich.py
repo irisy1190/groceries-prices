@@ -61,7 +61,13 @@ class RateLimited(Exception):
     pass
 
 
+# The package words saved with the tags (tags.json "package"), for package_words.py.
+PACKAGE = {}
+LOADED = False  # tags.json was read – only then is it safe to write it back
+
+
 def load_previous_tags(log):
+    global LOADED
     url = os.environ.get("PAGES_URL", "").strip()
     if not url:
         return {}
@@ -70,6 +76,9 @@ def load_previous_tags(log):
         with urllib.request.urlopen(url, timeout=30) as res:
             data = json.loads(res.read().decode("utf-8"))
             tags = data.get("tags", {}) if isinstance(data, dict) else {}
+            PACKAGE.clear()
+            PACKAGE.update((data.get("package") or {}) if isinstance(data, dict) else {})
+            LOADED = bool(tags)
             log(f"Loaded {len(tags)} search tags from the last run")
             return tags
     except Exception as err:  # noqa: BLE001
