@@ -10,6 +10,7 @@ What it reads and writes in Firestore, under lists/{household}:
   lookups/{barcode}   {name, count, lastAt, watch}    – counted by the app; watch: true = saved for good, false = removed
   alertPhones/{id}    {token, uid, name}               – phones that turned "Send me price alerts" on
   alertState/main     {sent, history, lastSent}        – what was announced, and 30 days of prices
+  alertLog/{id}       {sent, title, deals}             – every alert sent, for the app's Notifications page (30 days)
                                                          history = {barcode: {store: {YYYY-MM-DD: price}}}
   (list doc) alerts   {after, sales, drops}            – the household's settings; clubs = store clubs
 """
@@ -28,6 +29,7 @@ DROP = 0.05            # a drop is at least 5% below the lowest price of the las
 REAL_SALE = 0.97       # a sale must bring the price per item below 97% of the shelf price
 HISTORY_DAYS = 30
 HOLD_UNTIL = (11, 30)  # the morning run waits for the Mac's stores until 11:30 Israel time
+LOG_DAYS = 30          # alerts stay on the app's Notifications page this long
 
 
 def log(msg):
@@ -285,7 +287,8 @@ def run(db, send, out, prev, mac_updated, now):
         if best:
             best.sort(key=lambda d: -d["off"])
             title, body, code = build_message(best)
-            url = APP_URL + (f"?prices={code}" if code else "")
+            # One product opens its prices; several open the app's Notifications page.
+            url = APP_URL + (f"?prices={code}" if code else "?alerts=1")
             delivered = 0
             for pid, phone in phones.items():
                 ok = send(phone.get("token", ""), title, body, url)
@@ -295,11 +298,15 @@ def run(db, send, out, prev, mac_updated, now):
                     log(f"[{hid[:6]}] removing a phone that no longer gets notifications")
                     db.delete_phone(hid, pid)
             if delivered:
+                db.add_log(hid, {"sent": now.isoformat(timespec="seconds"), "title": title,
+                                 "deals": [{"code": d["code"], "name": d["name"], "kind": d["kind"],
+                                            "store": d["store"], "line": d["line"]} for d in best]})
                 for key, price in all_keys:
                     sent[key] = {"day": today, "price": round(price, 2)}
                 state["lastSent"] = today
                 summary["sent"] += 1
                 log(f"[{hid[:6]}] sent: {title}")
+        db.prune_log(hid, (now - timedelta(days=LOG_DAYS)).isoformat(timespec="seconds"))
         state["sent"] = sent
         state["history"] = history
         state["updated"] = now.isoformat(timespec="minutes")
@@ -351,6 +358,14 @@ class FirestoreDb:
 
     def delete_phone(self, hid, pid):
         self.c.collection("lists").document(hid).collection("alertPhones").document(pid).delete()
+
+    def add_log(self, hid, entry):
+        self.c.collection("lists").document(hid).collection("alertLog").add(entry)
+
+    def prune_log(self, hid, before):
+        for d in self.c.collection("lists").document(hid).collection("alertLog").stream():
+            if str((d.to_dict() or {}).get("sent", "")) < before:
+                d.reference.delete()
 
 
 def fcm_sender():
